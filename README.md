@@ -1,59 +1,29 @@
 # ATK-DLRK3568B V1.0 · CLRK3568B 2+32
 
-正点原子 Linux 6.1 SDK v1.3.0，Buildroot，ARM64。使用已有 my-board 工程，生成瑞芯微升级包 update.img。
+[一键云编译](https://github.com/mini3006/project-atk-rk3568/actions/workflows/build.yml) · [固件下载](https://github.com/mini3006/project-atk-rk3568/releases/latest)
 
-## 一键编译
+在 **RK3568 Cloud Build** 选择 **Run workflow → main → Run workflow**。GitHub 托管的 Ubuntu 24.04 x64 服务器启动 Ubuntu 22.04 编译容器。电脑和虚拟机可关机。独立的 Cloud environment check 只检查环境。
 
-打开 [RK3568 Buildroot](https://github.com/mini3006/project-atk-rk3568/actions/workflows/build.yml)，点 **Run workflow**，选 main，保留 **vm-request**，再点 **Run workflow**。仅仓库所有者的首次手动运行有效。重试请新建运行。
+## 构建和发布
 
-| 模式 | 执行位置 | 结果 |
-| --- | --- | --- |
-| vm-request | 已部署监听器的 Linux 虚拟机 | 全量构建并校验，在本地 releases/时间戳/ 归档 |
-| vm-check | 同一虚拟机 | 只读检查 14 个文件、板型、U-Boot 和三份 DTB |
-| runner-check | 可选独立 Runner | 在 Actions 中显示检查结果 |
-| runner-image | 可选独立 Runner | 编译并上传公开 Artifact，保留 3 天 |
+1. 恢复 SDK v1.3.0 离线快照与 Buildroot 下载缓存。预发布 sdk-1.3.0-encrypted 中的 68 个分卷是加密的构建依赖，不可烧录。解密需要仓库 Actions Secret `ATK_SDK_KEY`，仅由恢复步骤读取。
+2. 从厂商 01 自动 MIPI + HDMI 配置生成 my-board，核对 14 个板级文件。保留双 RGMII、8 位 eMMC 和厂商 DDR 初始化。SARADC 通道 2 的 12、341、702 分别选择 720×1280、1080×1920、800×1280。
+3. 编译 U-Boot、Linux 6.1、Buildroot 和 Recovery，打包 update.img。检查三份 DTB、RKFW 标记、分区表、根文件系统、主机名和板级文件。
+4. 独立发布任务验证压缩及原始镜像的 SHA-256，上传到草稿后公开为正式 Release。任务失败时不会把草稿设为最新版本。
 
-**默认模式的绿色对勾仅表示请求已提交。** 登录编译机并保持联网。空闲时每两分钟取一次最近 24 小时内的请求，最多读取最近 30 条。已有构建占用锁时等待下一轮。监听器只运行本地脚本，不执行来自 GitHub 的代码或命令，不需要令牌。仓库变更需审核后在本地重新部署。
+默认仅允许仓库所有者在 main 手动运行，或由所有者推送 build-* 标签。编译超时为 355 分钟。工作盘使用 Btrfs 压缩，实际可用磁盘受托管镜像影响。首次配置需要先上传加密分卷并写入 Secret。旧的本地脚本仅供历史工程参考，云构建不调用它们。
 
-查看日志时把 RUN_ID 替换为 Actions 运行网址末尾的数字。
+## 下载与校验
+
+下载同一正式 Release 的全部附件，在 Linux 下运行以下命令。仅当镜像分卷时才执行第一行的拼接。
 
 ```bash
-systemctl --user list-timers atk-rk3568.timer
-journalctl --user -u atk-rk3568.service -n 20
-tail -f ~/.local/state/atk-rk3568/RUN_ID
-# 最后一行 exit 0 表示成功。进入输出的 Release 目录检查
+if [ -f update.img.zst.part-000 ]; then cat update.img.zst.part-* > update.img.zst; fi
 sha256sum -c SHA256SUMS
+zstd -d update.img.zst
+sha256sum -c update.img.sha256
 ```
 
-## 板级配置
+Windows 可用 7-Zip 解压单个 zst 文件，用 PowerShell 的 `Get-FileHash update.img` 对照 update.img.sha256。通过 Rockchip 升级工具使用 update.img，切勿按裸盘镜像写入。32 GB eMMC 保留原厂 GPT，rootfs 16 GiB，userdata 自 0x020B8000 扇区扩展。
 
-从 01_atk_dlrk3568_automipi_hdmi_defconfig 派生。底板 LCD_ID 接 SARADC 通道 2。SDK 映射为 12 → 720×1280，341 → 1080×1920，702 → 800×1280，保留 HDMI。保留厂商双 RGMII、8 位 eMMC 和 DDR 初始化。2 GB RAM 由启动链识别，32 GB eMMC 使用原厂 GPT，rootfs 16 GiB，userdata 从 0x020B8000 扇区扩展。未针对未确认的屏幕或无线模块改引脚。
-
-烧录前备份 eMMC，核实板本、串口启动日志和实际容量。update.img 用于 Rockchip 升级工具，不能当作裸盘镜像写入。首次启动检查 /etc/my-board-release、/proc/device-tree/model、内存、分区、双网口、屏显和触摸。在隔离网络中更改厂商默认密码后再联网。文件校验无法证明硬件已通过实测。
-
-## 复用已有工程
-
-将 BOARD_HOME 指向已准备好的 my-board 目录，里面需要 sdk、rk、build-my-board、logs 和已编译的 U-Boot/DTB。保留相邻 rk-sdk/host 下的开发工具。仓库未分发 SDK、厂商工具、缓存或原理图。
-
-```bash
-export BOARD_HOME=/absolute/path/to/my-board
-bash scripts/build.sh local-check
-bash scripts/install.sh
-# 停止接收后续请求
-# systemctl --user disable --now atk-rk3568.timer
-```
-
-迁移到同版本的干净 SDK 时，在新的 my-board/sdk 完成厂商检出和下载缓存准备。将 scripts 下的 create-board.py、rk、build-my-board、check.sh 复制到 my-board 根目录，进入该目录执行以下命令。生成器修改 Makefile 和多屏注册文件，只能在干净副本运行一次。rk 依赖原开发环境的 host/layer/usr、host/merged、用户命名空间和 CPU 0–2。
-
-```bash
-mkdir -p logs
-chmod +x rk build-my-board check.sh
-python3 create-board.py
-./check.sh
-```
-
-board.sha256 固定已验证的板级文件。如果改动了设备树或配置，先审查差异并重做检查，再更新清单。全量构建会重建 sdk/output/firmware，请保留 releases 中的历史归档。
-
-## 可选独立 Runner
-
-仅在受隔离的可丢弃 Linux x64 编译机上使用，设置标签 atk-rk3568 和环境变量 BOARD_HOME，并提前准备上述工程。避免将日常开发机注册到公共仓库。runner-image 将公开固件和分区表，使用前须确认分发权限、密码、密钥和日志内容。默认 vm-request 不上传固件。
+烧录前备份 eMMC，核对板本、内存、存储、屏幕和分区。上板后先在隔离网络修改厂商默认密码，检查串口、网络、触摸及显示。构建通过不代表已完成上板测试。

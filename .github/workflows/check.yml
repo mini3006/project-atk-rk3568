@@ -1,0 +1,22 @@
+name: Cloud environment check
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/check.yml'
+      - 'scripts/cloud.Dockerfile'
+      - 'scripts/prepare.sh'
+permissions:
+  contents: read
+jobs:
+  environment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          for s in scripts/*.sh; do bash -n "$s"; done
+          bash scripts/prepare.sh
+          docker run --rm -v /work:/work atk-build bash -ec 'touch /work/test; gcc --version; fdtget --version; python3 --version; df -h /work'
