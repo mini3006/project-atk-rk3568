@@ -9,9 +9,22 @@ export PATH="$(dirname "$(realpath prebuilts/gcc/linux-x86/aarch64/*/bin/aarch64
 ./build.sh my-board_defconfig
 grep -Fx 'RK_TARGET_BOARD="my-board"' output/.config
 grep -Fx 'RK_ROOTFS_SYSTEM="buildroot"' output/.config
+test -s /work/recovery.img
+test -x buildroot/output/my-board/host/bin/cmake
+# Keep the vendor's all-image order and supply the independently built recovery.
+python3 - <<'PY'
+from pathlib import Path
+p = Path('device/rockchip/common/build-hooks/99-all.sh').resolve()
+s = p.read_text()
+old = '"$RK_SCRIPTS_DIR/mk-recovery.sh"'
+if s.count(old) != 1:
+    raise SystemExit('Unexpected vendor recovery hook')
+p.write_text(s.replace(old, 'cp /work/recovery.img "$RK_FIRMWARE_DIR/recovery.img"'))
+PY
 ./build.sh all
 ./build.sh updateimg
 fw=output/firmware
+cmp /work/recovery.img "$fw/recovery.img"
 for file in MiniLoaderAll.bin uboot.img boot.img rootfs.img update.img parameter.txt; do
     test -s "$fw/$file"
 done

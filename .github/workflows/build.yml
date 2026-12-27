@@ -10,7 +10,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  firmware:
+  components:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [recovery, packages]
     if: github.repository == 'mini3006/project-atk-rk3568' && github.actor == 'mini3006' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/build-'))
     runs-on: ubuntu-24.04
     timeout-minutes: 355
@@ -24,6 +28,55 @@ jobs:
         env:
           SDK_KEY: ${{ secrets.ATK_SDK_KEY }}
         run: bash scripts/unpack.sh
+      - name: Compile ${{ matrix.part }}
+        run: docker run --rm -v /work:/work -v "$GITHUB_WORKSPACE:/src:ro" atk-build bash /src/scripts/component.sh "${{ matrix.part }}"
+      - name: Encrypt intermediate output
+        env:
+          SDK_KEY: ${{ secrets.ATK_SDK_KEY }}
+        run: |
+          set -euo pipefail
+          cd /work
+          export -n SDK_KEY
+          tar -Scf - -T files.txt | zstd -T2 -2 | gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 --compress-algo none -o component.gpg 3<<<"$SDK_KEY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.part }}-${{ github.run_id }}
+          path: /work/component.gpg
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  firmware:
+    needs: components
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare workspace
+        run: bash scripts/prepare.sh
+      - name: Restore SDK
+        env:
+          SDK_KEY: ${{ secrets.ATK_SDK_KEY }}
+        run: bash scripts/unpack.sh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-${{ github.run_id }}'
+          path: /work/components
+      - name: Restore Recovery and Buildroot packages
+        env:
+          SDK_KEY: ${{ secrets.ATK_SDK_KEY }}
+        run: |
+          set -euo pipefail
+          export -n SDK_KEY
+          cd /work
+          for part in recovery packages; do
+            file="components/$part-$GITHUB_RUN_ID/component.gpg"
+            gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --decrypt "$file" 3<<<"$SDK_KEY" | zstd -dc | tar -xf -
+            rm "$file"
+          done
       - name: Build and validate RK3568 update.img
         run: |
           docker run --rm -v /work:/work -v "$GITHUB_WORKSPACE:/src:ro" atk-build
