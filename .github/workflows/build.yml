@@ -1,0 +1,47 @@
+name: RK3568 Buildroot
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 构建方式
+        type: choice
+        options:
+          - vm-request
+          - runner-image
+          - runner-check
+        default: vm-request
+        required: true
+
+run-name: RK3568 ${{ inputs.mode }}
+permissions:
+  contents: read
+concurrency:
+  group: rk3568-build
+  cancel-in-progress: false
+jobs:
+  request:
+    if: github.repository == 'mini3006/project-atk-rk3568' && github.ref == 'refs/heads/main' && github.actor == 'mini3006' && inputs.mode == 'vm-request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Submit local build request
+        run: echo '已提交本地构建请求。此任务仅确认请求，结果请在编译机 releases 目录检查。' >> "$GITHUB_STEP_SUMMARY"
+  build:
+    if: github.repository == 'mini3006/project-atk-rk3568' && github.ref == 'refs/heads/main' && github.actor == 'mini3006' && inputs.mode != 'vm-request'
+    runs-on: [self-hosted, linux, x64, atk-rk3568]
+    timeout-minutes: 1440
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate board and build
+        env:
+          MODE: ${{ inputs.mode }}
+        run: bash scripts/build.sh "$MODE"
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode == 'runner-image'
+        with:
+          name: atk-rk3568-2g-32g-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 1
