@@ -1,0 +1,14 @@
+a6af75fcf95b6186aac22c16b4b0fca221410ff480b71895bae182948492c578  sdk/buildroot/board/my-board/fs-overlay/etc/my-board-release
+854d25b53153e53505a6518246649655a1a770ee4f14db06533c08e726e64e78  sdk/buildroot/configs/my-board_defconfig
+8f81c85be80aa86c4007b130f1c1470b8db0ef81ac1ea5fa449ed85763484b24  sdk/buildroot/configs/my-board_recovery_defconfig
+bb13e53b7beef5f9b49908cbf5668b9ef2d0eecd101c34a4bca0e37162b6a1a5  sdk/device/rockchip/.chips/rk3566_rk3568/my-board_defconfig
+febd4d396d6171688668f8ed3ae07c01398f608057c4a61a706148e99371ad26  sdk/device/rockchip/.chips/rk3566_rk3568/parameter-my-board.txt
+7778ad5bd893380a3873d51b050326fe5bce903789ad596a44002bdfae2cb628  sdk/kernel-6.1/arch/arm64/boot/dts/rockchip/Makefile
+8bf2c12d7aebbadcd0465e09385c38d4168e11679a20aad10d93a9b1b04c2918  sdk/kernel-6.1/arch/arm64/boot/dts/rockchip/rk3568-my-board-mipi1080x1920-hdmi.dts
+473ee17d6b15d0f3b2c45dafe693cd31320afd528ed78b56b6d0cfc93cb93ebd  sdk/kernel-6.1/arch/arm64/boot/dts/rockchip/rk3568-my-board-mipi720x1280-hdmi.dts
+2d6fd416cbfefc4c1f0592adae4a81a7f9bd6bc8f31d6351a6248e513bed0449  sdk/kernel-6.1/arch/arm64/boot/dts/rockchip/rk3568-my-board-mipi800x1280-hdmi.dts
+9e20015b35ec5d30c04134c215b79c18f8d374694cc49553b2cac557550cf9ca  sdk/kernel-6.1/arch/arm64/boot/dts/rockchip/rk3568-my-board.dtsi
+047ea10c6f0663447e9092bbc6390c0161082b66984ca7f8c25988b197261179  sdk/kernel-6.1/arch/arm64/configs/my-board_defconfig
+fe32e51cf743efa765ba23df0e38e6b5d810441ee7d247c6f160f5ffab4e771e  sdk/kernel-6.1/scripts/mkmultidtb.py
+d5a64178ba5d2a587803bbc8981db67d1beb40ab15362461f05a2d1663123e30  sdk/u-boot/arch/arm/dts/rk3568-my-board.dts
+6f7b37e04008e59aa215a0028607a15ce75a27ef2e9feb68fb0eb356044bc5e8  sdk/u-boot/configs/my-board-rk3568_defconfig

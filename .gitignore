@@ -1,0 +1,6 @@
+/board/
+/sdk/
+/dist/
+*.img
+*.log
+__pycache__/

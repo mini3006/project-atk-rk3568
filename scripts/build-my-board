@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+mkdir -p logs
+exec 9>logs/build.lock
+flock -n 9 || { echo 'my-board build already running' >&2; exit 1; }
+stamp=$(date +%Y%m%d-%H%M%S)
+log="$PWD/logs/full-$stamp.log"
+exec > >(tee "$log") 2>&1
+if ! grep -qx 'RK_DEFCONFIG="my-board_defconfig"' sdk/output/.config 2>/dev/null; then
+    ./rk ./build.sh my-board_defconfig
+fi
+grep -qx 'RK_TARGET_BOARD="my-board"' sdk/output/.config
+grep -qx 'RK_ROOTFS_SYSTEM="buildroot"' sdk/output/.config
+./rk ./build.sh all
+./rk ./build.sh updateimg
+src=sdk/output/firmware
+test -s "$src/update.img"
+./rk buildroot/output/my-board/host/sbin/e2fsck -fn output/firmware/rootfs.img
+./rk buildroot/output/my-board/host/sbin/debugfs -R 'cat /etc/hostname' output/firmware/rootfs.img | grep -x my-board
+./rk buildroot/output/my-board/host/sbin/debugfs -R 'cat /etc/my-board-release' output/firmware/rootfs.img | grep -x BOARD=my-board
+dest="$PWD/releases/$stamp"
+mkdir -p "$dest"
+cp -L "$src/update.img" "$src/parameter.txt" sdk/output/.config "$dest/"
+cd "$dest"
+sha256sum update.img | tee SHA256SUMS
+echo "Release: $dest"

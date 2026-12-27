@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+BASE=$(dirname "$(realpath "$0")")
+export RK_HOST="$(realpath "$BASE/../rk-sdk/host")"
+cd "$BASE/sdk"
+export RK_TOOLCHAIN="$(dirname "$(realpath prebuilts/gcc/linux-x86/aarch64/*/bin/aarch64-none-linux-gnu-gcc)")/aarch64-none-linux-gnu-"
+export PATH="$PWD/.repo/repo:$(dirname "$RK_TOOLCHAIN"):$PATH"
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
+if [ "$#" = 0 ]; then set -- bash --norc -i; fi
+exec unshare -Urm bash -ec '
+mount --make-rprivate /
+mount -t overlay overlay -o ro,lowerdir="$RK_HOST/layer/usr:/usr" "$RK_HOST/merged"
+mount --bind "$RK_HOST/merged" /usr
+exec unshare -U --map-user="$1" --map-group="$2" taskset -c 0-2 "${@:3}"
+' rk "$(id -u)" "$(id -g)" "$@"
