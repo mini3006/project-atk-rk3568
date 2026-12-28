@@ -10,12 +10,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  pin-source:
+    if: github.repository == 'mini3006/project-atk-rk3568' && github.actor == 'mini3006' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/build-'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Keep the exact source reachable while main advances
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ref="heads/release/rk3568-$GITHUB_RUN_NUMBER"
+          if ! gh api "repos/$GH_REPO/git/ref/$ref" --silent 2>/dev/null; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/$ref" -f sha="$GITHUB_SHA" --silent
+          fi
+          test "$(gh api "repos/$GH_REPO/git/ref/$ref" --jq .object.sha)" = "$GITHUB_SHA"
+
   components:
+    needs: pin-source
     strategy:
       fail-fast: false
       matrix:
         part: [recovery, packages]
-    if: github.repository == 'mini3006/project-atk-rk3568' && github.actor == 'mini3006' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/build-'))
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     steps:
@@ -118,7 +136,8 @@ jobs:
             split -d -a 3 -b 1800M update.img.zst update.img.zst.part-
             rm update.img.zst
           fi
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+          gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          gh release create "$TAG" --verify-tag --draft --target "$GITHUB_SHA" \
             --title "ATK-DLRK3568B 2+32 · Buildroot · $TAG" \
             --notes "Linux 6.1 / SDK 1.3.0 / $GITHUB_SHA。分卷请先按编号拼接，再用 zstd -d update.img.zst 解压。烧录前校验 update.img.sha256，备份 eMMC。厂商默认凭据需在隔离网络修改，未做上板验证。"
           gh release upload "$TAG" update.img.zst* SHA256SUMS parameter.txt update.img.sha256 build.txt

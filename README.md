@@ -4,6 +4,8 @@
 
 在 **RK3568 Cloud Build** 选择 **Run workflow → main → Run workflow**。GitHub 托管的 Ubuntu 24.04 x64 服务器启动 Ubuntu 22.04 编译容器。电脑和虚拟机可关机。独立的 Cloud environment check 只检查环境。
 
+每次启动时会在 `release/rk3568-运行编号` 分支固定源码提交。构建期间不要删除该分支。通过校验后自动创建 `rk3568-运行编号-尝试次数` 标签和正式 Release。如果只有发布失败，可在一天内选择 **Re-run failed jobs** 复用固件。
+
 ## 构建和发布
 
 1. 恢复 SDK v1.3.0 离线快照与 Buildroot 下载缓存。预发布 sdk-1.3.0-encrypted 中的 68 个分卷是加密的构建依赖，不可烧录。解密需要仓库 Actions Secret `ATK_SDK_KEY`，仅由恢复步骤读取。
