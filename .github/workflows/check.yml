@@ -21,9 +21,9 @@ jobs:
           for s in scripts/*.sh; do bash -n "$s"; done
           bash scripts/prepare.sh
           docker run --rm -v /work:/work atk-build bash -ec 'touch /work/test; gcc --version; fdtget --version; python3 --version; df -h /work'
-          mkdir -p /work/sdk/output/firmware /work/dist
-          printf 'RKFW fixture' > /work/sdk/output/image
-          ln -s ../image /work/sdk/output/firmware/update.img
+          mkdir -p /work/sdk/output/{firmware,update/Image} /work/dist
+          printf 'RKFW fixture' > /work/sdk/output/update/Image/update.img
+          ln -s ../update/Image/update.img /work/sdk/output/firmware/update.img
           cp board.sha256 /work/dist/parameter.txt
           sed -n '/^image=$(realpath/,$p' scripts/cloud-build.sh > /work/test-compression.sh
           docker run --rm -v /work:/work atk-build bash -ec 'cd sdk; fw=output/firmware; source ../test-compression.sh; sha256sum -c SHA256SUMS; zstd -d update.img.zst; sha256sum -c update.img.sha256'
