@@ -40,8 +40,10 @@ fs_tools=buildroot/output/my-board/host/sbin
 "$fs_tools/debugfs" -R 'cat /etc/my-board-release' "$fw/rootfs.img" | grep -Fx BOARD=my-board
 mkdir ../dist
 cp -L "$fw/parameter.txt" ../dist/
-zstd -T2 -5 "$fw/update.img" -o ../dist/update.img.zst
+image=$(realpath -e "$fw/update.img")
+test -f "$image"
+zstd -T2 -5 "$image" -o ../dist/update.img.zst
 cd ../dist
 zstd -t update.img.zst
 sha256sum update.img.zst parameter.txt > SHA256SUMS
-sha256sum ../sdk/output/firmware/update.img | sed 's|  .*/|  |' > update.img.sha256
+sha256sum "$image" | sed 's|  .*/|  |' > update.img.sha256
