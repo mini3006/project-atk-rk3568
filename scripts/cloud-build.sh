@@ -33,9 +33,11 @@ cmp "$fw/parameter.txt" device/rockchip/.chips/rk3566_rk3568/parameter-my-board.
 for size in 720x1280 1080x1920 800x1280; do
     fdtget "kernel-6.1/arch/arm64/boot/dts/rockchip/rk3568-my-board-mipi$size-hdmi.dtb" / model | grep -F 'my-board (ATK-DLRK3568B V1.0)'
 done
-e2fsck -fn "$fw/rootfs.img"
-debugfs -R 'cat /etc/hostname' "$fw/rootfs.img" | grep -Fx my-board
-debugfs -R 'cat /etc/my-board-release' "$fw/rootfs.img" | grep -Fx BOARD=my-board
+# Use the same e2fsprogs as the filesystem producer (including orphan_file).
+fs_tools=buildroot/output/my-board/host/sbin
+"$fs_tools/e2fsck" -fn "$fw/rootfs.img"
+"$fs_tools/debugfs" -R 'cat /etc/hostname' "$fw/rootfs.img" | grep -Fx my-board
+"$fs_tools/debugfs" -R 'cat /etc/my-board-release' "$fw/rootfs.img" | grep -Fx BOARD=my-board
 mkdir ../dist
 cp -L "$fw/parameter.txt" ../dist/
 zstd -T2 -5 "$fw/update.img" -o ../dist/update.img.zst

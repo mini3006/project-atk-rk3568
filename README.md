@@ -8,10 +8,10 @@
 
 1. 恢复 SDK v1.3.0 离线快照与 Buildroot 下载缓存。预发布 sdk-1.3.0-encrypted 中的 68 个分卷是加密的构建依赖，不可烧录。解密需要仓库 Actions Secret `ATK_SDK_KEY`，仅由恢复步骤读取。
 2. 从厂商 01 自动 MIPI + HDMI 配置生成 my-board，核对 14 个板级文件。保留双 RGMII、8 位 eMMC 和厂商 DDR 初始化。SARADC 通道 2 的 12、341、702 分别选择 720×1280、1080×1920、800×1280。
-3. 编译 U-Boot、Linux 6.1、Buildroot 和 Recovery，打包 update.img。检查三份 DTB、RKFW 标记、分区表、根文件系统、主机名和板级文件。
+3. 并行构建 Recovery 和 Buildroot 依赖。中间产物加密后通过 Actions Artifacts 传递，保留一天。整包任务构建 U-Boot、Linux 6.1、其余 Buildroot 包和 update.img，检查三份 DTB、RKFW 标记、Recovery、分区表、主机名和板级文件。根文件系统由同版本的 Buildroot e2fsprogs 校验。
 4. 独立发布任务验证压缩及原始镜像的 SHA-256，上传到草稿后公开为正式 Release。任务失败时不会把草稿设为最新版本。
 
-默认仅允许仓库所有者在 main 手动运行，或由所有者推送 build-* 标签。编译超时为 355 分钟。工作盘使用 Btrfs 压缩，实际可用磁盘受托管镜像影响。首次配置需要先上传加密分卷并写入 Secret。旧的本地脚本仅供历史工程参考，云构建不调用它们。
+默认仅允许仓库所有者在 main 手动运行，或由所有者推送 build-* 标签。每个编译任务独立计时，上限为 355 分钟。工作盘使用 Btrfs 压缩。删除 SDK 预发布或更换密钥会导致快照无法恢复。旧的本地脚本仅供历史工程参考，云构建不调用它们。
 
 ## 下载与校验
 
