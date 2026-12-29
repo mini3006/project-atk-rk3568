@@ -4,7 +4,26 @@
 
 在 **RK3568 Cloud Build** 选择 **Run workflow → main → Run workflow**。GitHub 托管的 Ubuntu 24.04 x64 服务器启动 Ubuntu 22.04 编译容器。电脑和虚拟机可关机。独立的 Cloud environment check 只检查环境。
 
-每次启动时会在 `release/rk3568-运行编号` 分支固定源码提交。构建期间不要删除该分支。通过校验后自动创建 `rk3568-运行编号-尝试次数` 标签和正式 Release。如果只有发布失败，可在一天内选择 **Re-run failed jobs** 复用固件。
+## 增量构建
+
+默认使用 GitHub Actions 缓存，成功后发布正式版。无需保留本地虚拟机的 SDK 临时目录。
+
+| Run workflow 选项 | 默认 | 用法 |
+| --- | --- | --- |
+| 强制全量构建 | 关 | 开启后绕过缓存，既不读取也不写入，适合排查构建差异 |
+| 校验通过后发布到 Releases | 开 | 关闭后仍执行编译和校验，生成保留一天的 Actions 固件附件，不创建分支或发布版本 |
+
+缓存按组件复用。打开运行摘要，查看 Recovery 和 packages 的命中情况。
+
+- `system-cache` 复用经过验证的 boot、DTB、包含匹配内核模块的 rootfs 及其校验工具。仍编译 U-Boot，重新打包并校验固件。
+- `component-cache` 复用 Recovery 镜像或 Buildroot 的 Qt、工具链等依赖。未命中系统缓存时会继续编译内核和剩余软件包。
+- `compile` 从 SDK 构建该组件。首次构建、配置变动或缓存被清理时可能需要数小时。
+
+提交到 `overlay/` 的文件会复制进 my-board 的根文件系统覆盖目录。例如 `overlay/etc/product.conf` 对应板端 `/etc/product.conf`。这类修改使系统缓存失效，仍可复用依赖和 Recovery。不要提交密钥或其他私密文件，也不要覆盖板型标识。板级校验清单、板型生成器、工具链环境和 SDK 恢复脚本等发生变更时，三类缓存全部失效。仅修改 README 不影响缓存。详细规则见 [cache-keys.py](scripts/cache-keys.py)。
+
+缓存只存加密文件，按精确键匹配。GitHub 可能清理长期未访问或超过容量的缓存。详见 [GitHub 缓存策略](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)。需要重建某项缓存时，在 Actions → Caches 删除对应的 atk-v1 条目，再运行默认构建。改变构建输入或归档格式时同步更新缓存键。
+
+发布构建会在 `release/rk3568-运行编号` 分支固定源码提交。构建期间不要删除该分支。通过校验后自动创建 `rk3568-运行编号-尝试次数` 标签和正式 Release。如果只有发布失败，可在一天内选择 **Re-run failed jobs** 复用固件。
 
 ## 构建和发布
 

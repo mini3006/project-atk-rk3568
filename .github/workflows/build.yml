@@ -39,9 +39,6 @@ jobs:
           test "$(gh api "repos/$GH_REPO/git/ref/$ref" --jq .object.sha)" = "$GITHUB_SHA"
 
   components:
-    permissions:
-      contents: read
-      actions: read
     needs: pin-source
     strategy:
       fail-fast: false
@@ -73,11 +70,8 @@ jobs:
         name: Check compatible inputs
         env:
           PART: ${{ matrix.part }}
-          KEY: ${{ steps.keys.outputs[matrix.part] }}
           SYSTEM: ${{ steps.system.outputs.cache-hit }}
           HIT: ${{ steps.cache.outputs.cache-hit }}
-          CLEAN: ${{ inputs.clean }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           mode=compile
           if [[ "$SYSTEM" == true ]]; then
@@ -86,9 +80,6 @@ jobs:
             mode=component-cache
           else
             rm -f rk-cache/component.gpg
-            if [[ "$CLEAN" != true && "$KEY" == *-ff7470b7830e9ba55d6b53d459b998c37fa596a0586200627980b2cbbd76ee4c ]] && bash scripts/seed.sh "$PART"; then
-              mode=verified-artifact
-            fi
           fi
           echo "### $PART — $mode" >> "$GITHUB_STEP_SUMMARY"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
@@ -116,7 +107,7 @@ jobs:
           export -n SDK_KEY
           tar -Scf - -T files.txt | zstd -T2 -2 | gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 --compress-algo none -o "$file" 3<<<"$SDK_KEY"
       - name: Save encrypted component
-        if: ${{ !inputs.clean && (steps.plan.outputs.mode == 'compile' || steps.plan.outputs.mode == 'verified-artifact') }}
+        if: ${{ !inputs.clean && steps.plan.outputs.mode == 'compile' }}
         uses: actions/cache/save@v5
         with:
           path: rk-cache/component.gpg
