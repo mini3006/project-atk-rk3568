@@ -1,6 +1,15 @@
 name: RK3568 Cloud Build
 on:
   workflow_dispatch:
+    inputs:
+      clean:
+        description: '强制全量构建（不读取或写入缓存）'
+        type: boolean
+        default: false
+      publish:
+        description: '校验通过后发布到 Releases'
+        type: boolean
+        default: true
   push:
     tags: ['build-*']
 permissions:
@@ -16,7 +25,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Keep the exact source reachable while main advances
+      - if: github.event_name == 'push' || inputs.publish
+        name: Keep the exact source reachable while main advances
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -29,6 +39,9 @@ jobs:
           test "$(gh api "repos/$GH_REPO/git/ref/$ref" --jq .object.sha)" = "$GITHUB_SHA"
 
   components:
+    permissions:
+      contents: read
+      actions: read
     needs: pin-source
     strategy:
       fail-fast: false
@@ -40,26 +53,78 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Prepare Ubuntu 22.04 toolchain and compressed workspace
+      - id: keys
+        run: python3 scripts/cache-keys.py >> "$GITHUB_OUTPUT"
+      - name: Restore kernel and rootfs
+        id: system
+        if: matrix.part == 'packages' && !inputs.clean
+        uses: actions/cache/restore@v5
+        with:
+          path: rk-cache/component.gpg
+          key: ${{ steps.keys.outputs.system }}
+      - name: Restore encrypted component
+        if: steps.system.outputs.cache-hit != 'true' && !inputs.clean
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: rk-cache/component.gpg
+          key: ${{ steps.keys.outputs[matrix.part] }}
+      - id: plan
+        name: Check compatible inputs
+        env:
+          PART: ${{ matrix.part }}
+          KEY: ${{ steps.keys.outputs[matrix.part] }}
+          SYSTEM: ${{ steps.system.outputs.cache-hit }}
+          HIT: ${{ steps.cache.outputs.cache-hit }}
+          CLEAN: ${{ inputs.clean }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mode=compile
+          if [[ "$SYSTEM" == true ]]; then
+            mode=system-cache
+          elif [[ "$HIT" == true ]]; then
+            mode=component-cache
+          else
+            rm -f rk-cache/component.gpg
+            if [[ "$CLEAN" != true && "$KEY" == *-ff7470b7830e9ba55d6b53d459b998c37fa596a0586200627980b2cbbd76ee4c ]] && bash scripts/seed.sh "$PART"; then
+              mode=verified-artifact
+            fi
+          fi
+          echo "### $PART — $mode" >> "$GITHUB_STEP_SUMMARY"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          if [[ "$mode" == compile ]]; then echo 'compile=true' >> "$GITHUB_OUTPUT"; fi
+      - if: steps.plan.outputs.compile == 'true'
+        name: Prepare Ubuntu 22.04 toolchain and compressed workspace
         run: bash scripts/prepare.sh
-      - name: Verify and restore SDK
+      - if: steps.plan.outputs.compile == 'true'
+        name: Verify and restore SDK
         env:
           SDK_KEY: ${{ secrets.ATK_SDK_KEY }}
         run: bash scripts/unpack.sh
-      - name: Compile ${{ matrix.part }}
+      - if: steps.plan.outputs.compile == 'true'
+        name: Compile ${{ matrix.part }}
         run: docker run --rm -v /work:/work -v "$GITHUB_WORKSPACE:/src:ro" atk-build bash /src/scripts/component.sh "${{ matrix.part }}"
-      - name: Encrypt intermediate output
+      - if: steps.plan.outputs.compile == 'true'
+        name: Encrypt intermediate output
         env:
           SDK_KEY: ${{ secrets.ATK_SDK_KEY }}
         run: |
           set -euo pipefail
+          mkdir -p rk-cache
+          file="$PWD/rk-cache/component.gpg"
           cd /work
           export -n SDK_KEY
-          tar -Scf - -T files.txt | zstd -T2 -2 | gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 --compress-algo none -o component.gpg 3<<<"$SDK_KEY"
+          tar -Scf - -T files.txt | zstd -T2 -2 | gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 --compress-algo none -o "$file" 3<<<"$SDK_KEY"
+      - name: Save encrypted component
+        if: ${{ !inputs.clean && (steps.plan.outputs.mode == 'compile' || steps.plan.outputs.mode == 'verified-artifact') }}
+        uses: actions/cache/save@v5
+        with:
+          path: rk-cache/component.gpg
+          key: ${{ steps.keys.outputs[matrix.part] }}
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.part }}-${{ github.run_id }}
-          path: /work/component.gpg
+          path: rk-cache/component.gpg
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
@@ -73,6 +138,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - id: keys
+        run: python3 scripts/cache-keys.py >> "$GITHUB_OUTPUT"
       - name: Prepare workspace
         run: bash scripts/prepare.sh
       - name: Restore SDK
@@ -95,6 +162,12 @@ jobs:
             gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 --decrypt "$file" 3<<<"$SDK_KEY" | zstd -dc | tar -xf -
             rm "$file"
           done
+          if test -s system/rootfs.img; then
+            echo '### System cache hit — repack with freshly built U-Boot' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '### Compile kernel and Buildroot' >> "$GITHUB_STEP_SUMMARY"
+            echo 'SAVE_SYSTEM=yes' >> "$GITHUB_ENV"
+          fi
       - name: Build and validate RK3568 update.img
         run: |
           docker run --rm -v /work:/work -v "$GITHUB_WORKSPACE:/src:ro" atk-build
@@ -103,6 +176,17 @@ jobs:
           echo "commit=$GITHUB_SHA" > build.txt
           echo "board=ATK-DLRK3568B V1.0 / CLRK3568B 2+32" >> build.txt
           echo "sdk=1.3.0 linux=6.1 buildroot" >> build.txt
+      - name: Encrypt validated boot and rootfs
+        if: env.SAVE_SYSTEM == 'yes' && !inputs.clean
+        env:
+          SDK_KEY: ${{ secrets.ATK_SDK_KEY }}
+        run: bash scripts/save-system.sh
+      - name: Save matching boot and rootfs
+        if: env.SAVE_SYSTEM == 'yes' && !inputs.clean
+        uses: actions/cache/save@v5
+        with:
+          path: rk-cache/component.gpg
+          key: ${{ steps.keys.outputs.system }}
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-${{ github.run_id }}
@@ -113,6 +197,7 @@ jobs:
           overwrite: true
 
   publish:
+    if: github.event_name == 'push' || inputs.publish
     needs: firmware
     runs-on: ubuntu-24.04
     permissions:

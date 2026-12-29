@@ -10,7 +10,19 @@ export PATH="$(dirname "$(realpath prebuilts/gcc/linux-x86/aarch64/*/bin/aarch64
 grep -Fx 'RK_TARGET_BOARD="my-board"' output/.config
 grep -Fx 'RK_ROOTFS_SYSTEM="buildroot"' output/.config
 test -s /work/recovery.img
-test -x buildroot/output/my-board/host/bin/cmake
+if [[ -d /work/system ]]; then
+    echo 'Reusing matching boot, modules and rootfs'
+    test -s /work/system/boot.img
+    test -s /work/system/rootfs.img
+    mkdir -p output/buildroot/images
+    ln -s /work/system/rootfs.img output/buildroot/images/rootfs.ext2
+    ln -s rootfs.ext2 output/buildroot/images/rootfs.ext4
+else
+    test -x buildroot/output/my-board/host/bin/cmake
+    if [[ -d /src/overlay ]]; then
+        cp -a /src/overlay/. buildroot/board/my-board/fs-overlay/
+    fi
+fi
 # Keep the vendor's all-image order and supply the independently built recovery.
 python3 - <<'PY'
 from pathlib import Path
@@ -19,13 +31,20 @@ s = p.read_text()
 old = '"$RK_SCRIPTS_DIR/mk-recovery.sh"'
 if s.count(old) != 1:
     raise SystemExit('Unexpected vendor recovery hook')
-p.write_text(s.replace(old, 'cp /work/recovery.img "$RK_FIRMWARE_DIR/recovery.img"'))
+s = s.replace(old, 'cp /work/recovery.img "$RK_FIRMWARE_DIR/recovery.img"')
+if Path('/work/system').is_dir():
+    for stage, image in [('kernel', 'boot'), ('rootfs', 'rootfs')]:
+        hook = f'"$RK_SCRIPTS_DIR/mk-{stage}.sh"'
+        if s.count(hook) != 1:
+            raise SystemExit(f'Unexpected {stage} hook')
+        s = s.replace(hook, f'ln -s /work/system/{image}.img "$RK_FIRMWARE_DIR/{image}.img"')
+p.write_text(s)
 PY
 ./build.sh all
 ./build.sh updateimg
 fw=output/firmware
 cmp /work/recovery.img "$fw/recovery.img"
-for file in MiniLoaderAll.bin uboot.img boot.img rootfs.img update.img parameter.txt; do
+for file in MiniLoaderAll.bin uboot.img misc.img boot.img rootfs.img oem.img userdata.img update.img parameter.txt; do
     test -s "$fw/$file"
 done
 test "$(head -c 4 "$fw/update.img")" = RKFW
